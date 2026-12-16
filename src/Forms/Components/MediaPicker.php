@@ -50,7 +50,7 @@ class MediaPicker extends Field
 
     protected bool $showCropKeyPicker = false;
 
-    protected ?string $locationKey = null;
+    protected string|\Closure|null $locationKey = null;
 
     protected string|\Closure|null $initialView = 'grid';
 
@@ -219,7 +219,17 @@ class MediaPicker extends Field
         return $this->getCropKeyColumn();
     }
 
-    public function location(string $locationKey): static
+    /**
+     * A literal string is only a real, unique "slot" identity when this field
+     * definition is used for a single record (e.g. one page's hero image). A
+     * field reused across many unrelated records - as any resource form that
+     * builds one MediaPicker definition for every record of a model does -
+     * needs a closure here so each record resolves to its own location key;
+     * otherwise every record sharing a literal collides into one logical
+     * slot as far as Media::removeBreakpointsFromSiblings() is concerned,
+     * and saving one record's crop silently strips another's breakpoints.
+     */
+    public function location(string|\Closure $locationKey): static
     {
         $this->locationKey = $locationKey;
 
@@ -228,7 +238,7 @@ class MediaPicker extends Field
 
     public function getLocationKey(): ?string
     {
-        return $this->locationKey;
+        return $this->evaluate($this->locationKey);
     }
 
     public function allowedMedia(array|\Closure $media): static
