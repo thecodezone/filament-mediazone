@@ -26,6 +26,13 @@ class MediaCropperPanel extends Component
 
     public ?string $defaultLocation = null;
 
+    // True when defaultLocation was computed by the field itself (e.g. a
+    // per-record location() closure) rather than being a free-form slot the
+    // user picks. Locking the Location control in that case stops the
+    // generic location registry - which has no notion of per-record keys
+    // like "silo_image_123" - from overwriting the field's resolved value.
+    public bool $locationLocked = false;
+
     public ?string $editingCropId = null;
 
     public ?array $initialGeometry = null;
@@ -53,6 +60,7 @@ class MediaCropperPanel extends Component
         array $presets = [],
         array $formats = [],
         ?string $defaultLocation = null,
+        bool $locationLocked = false,
         ?string $editingCropId = null,
         ?array $initialGeometry = null,
         ?string $initialKey = null,
@@ -74,6 +82,7 @@ class MediaCropperPanel extends Component
         $this->statePath = $statePath;
         $this->modalId = $modalId;
         $this->defaultLocation = $defaultLocation;
+        $this->locationLocked = $locationLocked;
         $this->editingCropId = $editingCropId;
         $this->initialGeometry = $initialGeometry;
         $this->initialKey = $initialKey;
@@ -146,7 +155,11 @@ class MediaCropperPanel extends Component
             ? collect($media->crops ?? [])->first(fn ($c) => ($c['id'] ?? null) === $editingCropId)
             : null;
 
-        $location = $data['location'] ?? null;
+        // Locked locations are field-computed (e.g. a per-record location()
+        // closure); never trust the client payload for these, since the
+        // generic location registry has no entry for a per-record key and
+        // the UI that would normally let it round-trip is hidden anyway.
+        $location = $this->locationLocked ? $this->defaultLocation : ($data['location'] ?? null);
         $breakpoints = $data['breakpoints'] ?? ['mobile', 'tablet', 'desktop'];
         // A location-less save with no explicit key has no real "slot" identity
         // to share with any other media, so the fallback is suffixed with this
@@ -461,6 +474,7 @@ class MediaCropperPanel extends Component
             'presets' => $this->getPresetsProperty(),
             'formats' => $this->getFormatsProperty(),
             'locations' => $this->getLocationsProperty(),
+            'locationLocked' => $this->locationLocked,
         ]);
     }
 }

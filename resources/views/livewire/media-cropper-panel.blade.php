@@ -8,6 +8,7 @@
         'defaultFormat' => $formats[0] ?? 'webp',
         'modalId' => $modalId,
         'defaultLocation' => $defaultLocation,
+        'locationLocked' => $locationLocked ?? false,
         'editingCropId' => $editingCropId ?? null,
         'initialGeometry' => $initialGeometry ?? null,
         'initialKey' => $initialKey ?? null,
@@ -135,12 +136,19 @@
                     <div class="mz-cropper__row">
                         <div class="mz-cropper__lbl">Location</div>
                         <div class="mz-cropper__input-wrap">
-                            <select class="mz-cropper__select" x-model="location" x-on:change="selectLocation()">
-                                <option value="">Choose location…</option>
-                                @foreach ($locations as $loc)
-                                    <option value="{{ $loc['key'] }}">{{ $loc['label'] }}</option>
-                                @endforeach
-                            </select>
+                            @if ($locationLocked ?? false)
+                                {{-- Set by the field itself (e.g. a per-record location),
+                                     not from the generic registry below - leaving this
+                                     editable would silently overwrite it on save. --}}
+                                <input type="text" class="mz-cropper__select" :value="location" disabled>
+                            @else
+                                <select class="mz-cropper__select" x-model="location" x-on:change="selectLocation()">
+                                    <option value="">Choose location…</option>
+                                    @foreach ($locations as $loc)
+                                        <option value="{{ $loc['key'] }}">{{ $loc['label'] }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
                         </div>
                     </div>
 

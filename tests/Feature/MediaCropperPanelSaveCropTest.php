@@ -230,6 +230,74 @@ class MediaCropperPanelSaveCropTest extends TestCase
         $this->assertSame(100, $crop['geometry']['source_height']);
     }
 
+    /**
+     * Regression test: the "Add Crop" modal pre-fills a per-record location
+     * (e.g. "silo_image_4181") via defaultLocation, but the generic location
+     * registry has no option matching that value, so the Location dropdown
+     * appears unset - which invites picking the plain registered option
+     * instead and silently clobbering the correct per-record value on save.
+     *
+     * When the location is locked, saveCrop() must ignore whatever
+     * `location` the client submits and always use defaultLocation.
+     */
+    public function test_locked_location_ignores_a_mismatched_client_submitted_location(): void
+    {
+        $sourcePath = 'uploads/source-locked.png';
+        Storage::disk('media')->put($sourcePath, $this->makeQuadrantImage());
+
+        $media = $this->makeSourceMedia($sourcePath);
+
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => 'silo_image_4181',
+            'locationLocked' => true,
+        ])
+            ->call('saveCrop', [
+                'key' => 'silo_image',
+                'location' => 'silo_image', // what a stale/overridden UI control would submit
+                'format' => 'png',
+                'quality' => 90,
+                'x' => 0, 'y' => 0, 'width' => 50, 'height' => 50,
+                'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+                'targetWidth' => 0, 'targetHeight' => 0,
+                'breakpoints' => ['desktop'],
+            ]);
+
+        $media->refresh();
+        $crop = collect($media->crops)->last();
+
+        $this->assertSame('silo_image_4181', $crop['location']);
+    }
+
+    public function test_unlocked_location_still_honors_the_client_submitted_location(): void
+    {
+        $sourcePath = 'uploads/source-unlocked.png';
+        Storage::disk('media')->put($sourcePath, $this->makeQuadrantImage());
+
+        $media = $this->makeSourceMedia($sourcePath);
+
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => null,
+            'locationLocked' => false,
+        ])
+            ->call('saveCrop', [
+                'key' => 'silo_image',
+                'location' => 'silo_image',
+                'format' => 'png',
+                'quality' => 90,
+                'x' => 0, 'y' => 0, 'width' => 50, 'height' => 50,
+                'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+                'targetWidth' => 0, 'targetHeight' => 0,
+                'breakpoints' => ['desktop'],
+            ]);
+
+        $media->refresh();
+        $crop = collect($media->crops)->last();
+
+        $this->assertSame('silo_image', $crop['location']);
+    }
+
     public function test_older_crops_without_geometry_are_tolerated(): void
     {
         $sourcePath = 'uploads/source-4.png';

@@ -518,6 +518,7 @@ class MediaPicker extends Field
                     $model = $component->getMediaModel();
                     $id = $arguments['id'] ?? null;
                     $media = $id ? $model::find($id) : null;
+                    $locationKey = $component->getLocationKey();
 
                     return view('mediazone::media.actions.crop-action', [
                         'statePath' => $component->getStatePath(),
@@ -525,7 +526,12 @@ class MediaPicker extends Field
                         'media' => $media ? $media->toArray() : [],
                         'presets' => CropPreset::allAsArray(),
                         'formats' => config('media.crop_formats', ['webp', 'jpg', 'png']),
-                        'defaultLocation' => $component->getLocationKey(),
+                        'defaultLocation' => $locationKey,
+                        // The field already decided the location (e.g. a
+                        // per-record closure); the generic location registry
+                        // doesn't know about that key, so it must not be
+                        // allowed to overwrite it.
+                        'locationLocked' => $locationKey !== null,
                     ]);
                 })
                 ->modalHeading('Add Crop')
