@@ -224,18 +224,23 @@ document.addEventListener('alpine:init', function () {
                     this.cropKey = '';
                     return;
                 }
-                // Find matching location for label and default_preset. A locked
-                // location is a per-record key (e.g. "silo_image_123") that the
-                // registry never registers verbatim, so match it against the
-                // registered key it was derived from instead of requiring an
-                // exact hit — this only drives the crop key/preset defaults,
-                // never the (locked) location value itself.
+                // Find matching location for label and default_preset. Prefer an
+                // exact registry hit. A locked location may instead be a
+                // per-record key (e.g. "silo_image_123") that the registry never
+                // registers verbatim, so fall back to the longest registered key
+                // it starts with ("<key>_"). This only drives the crop
+                // key/preset defaults, never the (locked) location value itself.
                 var loc = null;
                 for (var i = 0; i < this.locations.length; i++) {
-                    var isMatch = this.locationLocked
-                        ? this.location.indexOf(this.locations[i].key + '_') === 0
-                        : this.locations[i].key === this.location;
-                    if (isMatch) { loc = this.locations[i]; break; }
+                    if (this.locations[i].key === this.location) { loc = this.locations[i]; break; }
+                }
+                if (!loc && this.locationLocked) {
+                    for (var j = 0; j < this.locations.length; j++) {
+                        var k = this.locations[j].key;
+                        if (this.location.indexOf(k + '_') === 0 && (!loc || k.length > loc.key.length)) {
+                            loc = this.locations[j];
+                        }
+                    }
                 }
                 if (loc) {
                     this.cropKey = loc.key;

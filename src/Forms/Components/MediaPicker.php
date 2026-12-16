@@ -531,7 +531,7 @@ class MediaPicker extends Field
                         // per-record closure); the generic location registry
                         // doesn't know about that key, so it must not be
                         // allowed to overwrite it.
-                        'locationLocked' => $locationKey !== null,
+                        'locationLocked' => filled($locationKey),
                     ]);
                 })
                 ->modalHeading('Add Crop')
