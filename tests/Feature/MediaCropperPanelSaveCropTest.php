@@ -433,6 +433,63 @@ class MediaCropperPanelSaveCropTest extends TestCase
         $this->assertSame(['desktop'], $product2Crop['breakpoints']);
     }
 
+    /**
+     * Regression test for a trade-off the previous fix introduced: requiring
+     * location to match is only meaningful for a locked panel, where key
+     * alone can't tell two records' crops apart. An unlocked panel (or a
+     * legacy crop saved before locations existed, with no location at all)
+     * has always treated key alone as "same slot" - that must keep working,
+     * or an old null/different-location crop would never get its stale
+     * breakpoints stripped by a newer crop sharing its key.
+     */
+    public function test_unlocked_saves_still_strip_an_older_same_key_crop_regardless_of_location(): void
+    {
+        $sourcePath = 'uploads/unlocked-sibling-source.png';
+        Storage::disk('media')->put($sourcePath, $this->makeQuadrantImage());
+
+        $media = $this->makeSourceMedia($sourcePath);
+
+        // Older crop, saved with no location at all (e.g. before locations
+        // existed, or via the generic Media Library editor).
+        Livewire::test(MediaCropperPanel::class, ['media' => $media->id])
+            ->call('saveCrop', [
+                'key' => 'hero',
+                'location' => null,
+                'format' => 'png', 'quality' => 90,
+                'x' => 0, 'y' => 0, 'width' => 50, 'height' => 50,
+                'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+                'targetWidth' => 0, 'targetHeight' => 0,
+                'breakpoints' => ['mobile', 'tablet', 'desktop'],
+            ]);
+
+        // Newer crop, same key, saved from an unlocked panel that does set a
+        // location this time.
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => null,
+            'locationLocked' => false,
+        ])->call('saveCrop', [
+            'key' => 'hero',
+            'location' => 'hero',
+            'format' => 'png', 'quality' => 90,
+            'x' => 50, 'y' => 50, 'width' => 50, 'height' => 50,
+            'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+            'targetWidth' => 0, 'targetHeight' => 0,
+            'breakpoints' => ['mobile', 'tablet', 'desktop'],
+        ]);
+
+        $media->refresh();
+        $crops = collect($media->crops)->where('key', 'hero')->values();
+
+        $this->assertCount(2, $crops);
+        $this->assertSame(
+            [],
+            $crops[0]['breakpoints'],
+            'The older same-key crop should have had its breakpoints stripped, as it always did for unlocked saves.'
+        );
+        $this->assertSame(['mobile', 'tablet', 'desktop'], $crops[1]['breakpoints']);
+    }
+
     public function test_older_crops_without_geometry_are_tolerated(): void
     {
         $sourcePath = 'uploads/source-4.png';

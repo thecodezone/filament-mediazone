@@ -379,8 +379,14 @@ class MediaCropperPanel extends Component
             // saving one record's crop would strip breakpoints from
             // another's, reintroducing the exact cross-record collision
             // per-record locations exist to prevent.
+            //
+            // Only when locked, though: an unlocked field (or a legacy crop
+            // saved before locations existed) has always treated key alone
+            // as "same slot" - requiring location there too would stop an
+            // old null-location crop from ever being stripped by a newer
+            // one, leaving both claiming the same breakpoints.
             if (($existing['key'] ?? ($existing['crop']['key'] ?? null)) === $key
-                && ($existing['location'] ?? null) === $location) {
+                && (! $this->locationLocked || ($existing['location'] ?? null) === $location)) {
                 $current = $existing['breakpoints'] ?? [];
                 $remaining = array_values(array_diff($current, $breakpoints));
                 if (count($remaining) !== count($current)) {
