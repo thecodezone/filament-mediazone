@@ -26,6 +26,13 @@ class MediaCropperPanel extends Component
 
     public ?string $defaultLocation = null;
 
+    // True when defaultLocation was computed by the field itself (e.g. a
+    // per-record location() closure) rather than being a free-form slot the
+    // user picks. Locking the Location control in that case stops the
+    // generic location registry - which has no notion of per-record keys
+    // like "silo_image_123" - from overwriting the field's resolved value.
+    public bool $locationLocked = false;
+
     public ?string $editingCropId = null;
 
     public ?array $initialGeometry = null;
@@ -53,6 +60,7 @@ class MediaCropperPanel extends Component
         array $presets = [],
         array $formats = [],
         ?string $defaultLocation = null,
+        bool $locationLocked = false,
         ?string $editingCropId = null,
         ?array $initialGeometry = null,
         ?string $initialKey = null,
@@ -74,6 +82,7 @@ class MediaCropperPanel extends Component
         $this->statePath = $statePath;
         $this->modalId = $modalId;
         $this->defaultLocation = $defaultLocation;
+        $this->locationLocked = $locationLocked;
         $this->editingCropId = $editingCropId;
         $this->initialGeometry = $initialGeometry;
         $this->initialKey = $initialKey;
@@ -146,7 +155,11 @@ class MediaCropperPanel extends Component
             ? collect($media->crops ?? [])->first(fn ($c) => ($c['id'] ?? null) === $editingCropId)
             : null;
 
-        $location = $data['location'] ?? null;
+        // Locked locations are field-computed (e.g. a per-record location()
+        // closure); never trust the client payload for these, since the
+        // generic location registry has no entry for a per-record key and
+        // the UI that would normally let it round-trip is hidden anyway.
+        $location = $this->locationLocked ? $this->defaultLocation : ($data['location'] ?? null);
         $breakpoints = $data['breakpoints'] ?? ['mobile', 'tablet', 'desktop'];
         // A location-less save with no explicit key has no real "slot" identity
         // to share with any other media, so the fallback is suffixed with this
@@ -160,6 +173,17 @@ class MediaCropperPanel extends Component
         // before the id suffix existed.
         $key = trim($data['key'] ?? '')
             ?: ($existingCrop['key'] ?? ($location ?? ('custom-'.$media->id)));
+
+        // Locked locations are authoritative: a stale/mismatched key (from a
+        // client that bypassed the lock, or an existing crop saved before
+        // this field was locked) must not persist. Consumers that look up a
+        // crop by a fixed literal key (e.g. the storefront's "silo_image")
+        // would never match a key that drifted to a per-record value like
+        // "silo_image_123", so re-derive it from the registry instead.
+        if ($this->locationLocked) {
+            $key = $this->resolveLockedCropKey($location) ?? $key;
+        }
+
         $label = $data['label'] ?? $key;
         $format = $data['format'] ?? 'webp';
         $quality = max(1, min(100, (int) ($data['quality'] ?? 90)));
@@ -340,14 +364,29 @@ class MediaCropperPanel extends Component
         $crops = $media->crops ?? [];
 
         $replacedExisting = false;
-        $filteredCrops = array_map(function ($existing) use ($key, $breakpoints, $cropId, $cropEntry, &$replacedExisting) {
+        $filteredCrops = array_map(function ($existing) use ($key, $location, $breakpoints, $cropId, $cropEntry, &$replacedExisting) {
             if (($existing['id'] ?? null) === $cropId) {
                 $replacedExisting = true;
 
                 return $cropEntry;
             }
 
-            if (($existing['key'] ?? ($existing['crop']['key'] ?? null)) === $key) {
+            // A locked location (e.g. a MediaPicker shared across many
+            // records) always maps to the same registry key, so two
+            // different records' crops on the same Media can share a key
+            // while having different locations. Key alone isn't a reliable
+            // "same slot" signal there - also require location to match, or
+            // saving one record's crop would strip breakpoints from
+            // another's, reintroducing the exact cross-record collision
+            // per-record locations exist to prevent.
+            //
+            // Only when locked, though: an unlocked field (or a legacy crop
+            // saved before locations existed) has always treated key alone
+            // as "same slot" - requiring location there too would stop an
+            // old null-location crop from ever being stripped by a newer
+            // one, leaving both claiming the same breakpoints.
+            if (($existing['key'] ?? ($existing['crop']['key'] ?? null)) === $key
+                && (! $this->locationLocked || ($existing['location'] ?? null) === $location)) {
                 $current = $existing['breakpoints'] ?? [];
                 $remaining = array_values(array_diff($current, $breakpoints));
                 if (count($remaining) !== count($current)) {
@@ -401,6 +440,31 @@ class MediaCropperPanel extends Component
      *
      * @return array{0: int, 1: int, 2: int, 3: int} [x, y, width, height]
      */
+    /**
+     * Resolve a locked location (e.g. "silo_image_123") back to the
+     * registered key it was derived from (e.g. "silo_image"), preferring an
+     * exact match and otherwise the longest registered key it starts with
+     * ("<key>_"). Null when nothing registered matches.
+     */
+    protected function resolveLockedCropKey(?string $location): ?string
+    {
+        if (! $location) {
+            return null;
+        }
+
+        $locations = collect(MediaLocation::allAsArray());
+
+        $exact = $locations->first(fn ($loc) => $loc->getKey() === $location);
+        if ($exact) {
+            return $exact->getKey();
+        }
+
+        return $locations
+            ->filter(fn ($loc) => str_starts_with($location, $loc->getKey().'_'))
+            ->sortByDesc(fn ($loc) => strlen($loc->getKey()))
+            ->first()?->getKey();
+    }
+
     protected function clampCropRectangle(int $x, int $y, int $width, int $height, int $boundsWidth, int $boundsHeight): array
     {
         $boundsWidth = max(1, $boundsWidth);
@@ -461,6 +525,7 @@ class MediaCropperPanel extends Component
             'presets' => $this->getPresetsProperty(),
             'formats' => $this->getFormatsProperty(),
             'locations' => $this->getLocationsProperty(),
+            'locationLocked' => $this->locationLocked,
         ]);
     }
 }

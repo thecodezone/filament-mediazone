@@ -6,6 +6,7 @@
         :presets="$presets"
         :formats="$formats"
         :default-location="$defaultLocation ?? null"
+        :location-locked="$locationLocked ?? false"
         :editing-crop-id="$editingCropId ?? null"
         :initial-geometry="$initialGeometry ?? null"
         :initial-key="$initialKey ?? null"

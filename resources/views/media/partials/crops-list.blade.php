@@ -13,7 +13,20 @@
             $w            = $c['width'] ?? '—';
             $h            = $c['height'] ?? '—';
             $locationKey  = $c['location'] ?? '';
-            $locationLabel = $locationKey ? ($locationOptions[$locationKey] ?? $locationKey) : $label;
+            // A per-record location (e.g. "silo_image_123") never matches a
+            // registered key exactly, so fall back to a prefix match against
+            // the key it was derived from — the raw key is only shown if
+            // nothing registered matches.
+            $locationLabel = $locationOptions[$locationKey] ?? null;
+            if (! $locationLabel && $locationKey) {
+                foreach ($locationOptions as $optKey => $optLabel) {
+                    if ($optKey !== '' && str_starts_with($locationKey, $optKey.'_')) {
+                        $locationLabel = $optLabel;
+                        break;
+                    }
+                }
+            }
+            $locationLabel = $locationLabel ?: ($locationKey ?: $label);
             $breakpoints  = $c['breakpoints'] ?? [];
             $jsArgs       = json_encode(['id' => $cropId]);
             $jsCropId     = json_encode($cropId);

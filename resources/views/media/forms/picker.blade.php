@@ -16,13 +16,17 @@
     $allowedMediaIds = method_exists($field, 'getAllowedMediaIds') ? $field->getAllowedMediaIds() : [];
     $hasAllowedMedia = method_exists($field, 'hasAllowedMedia') && $field->hasAllowedMedia();
 
-    // Resolve the human-readable label for the configured location key
+    // Resolve the human-readable label for the configured location key. A
+    // per-record location (e.g. "silo_image_123") never matches a registered
+    // key exactly, so fall back to a prefix match against the key it was
+    // derived from — the raw key is only shown if nothing registered matches.
     $locationLabel = null;
     if ($locationKey) {
         foreach (config('media.crop_locations', []) as $locClass) {
             if (class_exists($locClass)) {
                 $loc = new $locClass;
-                if ($loc->getKey() === $locationKey) {
+                $locKey = $loc->getKey();
+                if ($locKey === $locationKey || str_starts_with($locationKey, $locKey.'_')) {
                     $locationLabel = $loc->getLabel();
                     break;
                 }

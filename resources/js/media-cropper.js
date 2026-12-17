@@ -4,6 +4,7 @@ document.addEventListener('alpine:init', function () {
             cropper: null,
             preset: 'custom',
             location: config.defaultLocation || '',
+            locationLocked: config.locationLocked || false,
             breakpoints: ['mobile', 'tablet', 'desktop'],
             cropKey: '',
             label: '',
@@ -55,6 +56,36 @@ document.addEventListener('alpine:init', function () {
                     this.targetWidth = config.initialTargetWidth || 0;
                     this.targetHeight = config.initialTargetHeight || 0;
                     this.preset = 'custom';
+                    if (this.locationLocked && this.location) {
+                        // A locked location is authoritative. If this crop was
+                        // saved with a stale or mismatched key (e.g. via a path
+                        // that bypassed the lock, like the standalone Media
+                        // Library editor), re-derive the canonical key/label
+                        // from the registry instead of perpetuating a key the
+                        // front end's hardcoded lookup (e.g. "silo_image")
+                        // would never match.
+                        var loc = this.findRegisteredLocation();
+                        if (loc) {
+                            this.cropKey = loc.key;
+                            this.label = loc.label;
+                            // Guide lines are a purely visual overlay keyed
+                            // off the preset, which selectPreset() normally
+                            // sets - but editing always keeps preset
+                            // "custom" (to preserve this crop's own saved
+                            // format/quality/dimensions), so that never
+                            // runs here. Pull just the guide lines from the
+                            // location's default preset without touching
+                            // anything else this crop already has saved.
+                            if (loc.default_preset) {
+                                for (var i = 0; i < this.presets.length; i++) {
+                                    if (this.presets[i].key === loc.default_preset) {
+                                        this.guideLines = this.presets[i].guide_lines || [];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (!this._initialGeometry) {
                         this._geometryUnavailable = true;
                     }
@@ -217,17 +248,46 @@ document.addEventListener('alpine:init', function () {
                 this._cropBoxData = this.cropper.getCropBoxData();
             },
 
+            // Find the registered location a (possibly per-record) location value
+            // was derived from. Prefer an exact registry hit. A locked location
+            // may instead be a per-record key (e.g. "silo_image_123") that the
+            // registry never registers verbatim, so fall back to the longest
+            // registered key it starts with ("<key>_").
+            findRegisteredLocation: function () {
+                if (!this.location) return null;
+                for (var i = 0; i < this.locations.length; i++) {
+                    if (this.locations[i].key === this.location) return this.locations[i];
+                }
+                var loc = null;
+                if (this.locationLocked) {
+                    for (var j = 0; j < this.locations.length; j++) {
+                        var k = this.locations[j].key;
+                        if (this.location.indexOf(k + '_') === 0 && (!loc || k.length > loc.key.length)) {
+                            loc = this.locations[j];
+                        }
+                    }
+                }
+                return loc;
+            },
+
+            // Human-readable label for the locked Location display — e.g. "Silo
+            // Image" rather than the raw per-record key "silo_image_123", since
+            // which registered slot it's for is all that's meaningful to show.
+            lockedLocationLabel: function () {
+                var loc = this.findRegisteredLocation();
+                return loc ? loc.label : this.location;
+            },
+
             selectLocation: function () {
                 if (!this.location) {
                     // Cleared to "None" — reset key so user must enter custom
                     this.cropKey = '';
                     return;
                 }
-                // Find matching location for label and default_preset
-                var loc = null;
-                for (var i = 0; i < this.locations.length; i++) {
-                    if (this.locations[i].key === this.location) { loc = this.locations[i]; break; }
-                }
+                // Find matching location for label and default_preset — this only
+                // drives the crop key/preset defaults, never the (locked)
+                // location value itself.
+                var loc = this.findRegisteredLocation();
                 if (loc) {
                     this.cropKey = loc.key;
                     this.label = loc.label;
