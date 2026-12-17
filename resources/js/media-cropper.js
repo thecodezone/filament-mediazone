@@ -68,6 +68,22 @@ document.addEventListener('alpine:init', function () {
                         if (loc) {
                             this.cropKey = loc.key;
                             this.label = loc.label;
+                            // Guide lines are a purely visual overlay keyed
+                            // off the preset, which selectPreset() normally
+                            // sets - but editing always keeps preset
+                            // "custom" (to preserve this crop's own saved
+                            // format/quality/dimensions), so that never
+                            // runs here. Pull just the guide lines from the
+                            // location's default preset without touching
+                            // anything else this crop already has saved.
+                            if (loc.default_preset) {
+                                for (var i = 0; i < this.presets.length; i++) {
+                                    if (this.presets[i].key === loc.default_preset) {
+                                        this.guideLines = this.presets[i].guide_lines || [];
+                                        break;
+                                    }
+                                }
+                            }
                         }
                     }
                     if (!this._initialGeometry) {
