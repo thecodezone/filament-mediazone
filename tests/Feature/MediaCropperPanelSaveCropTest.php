@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codezone\MediaZone\Tests\Feature;
 
 use Codezone\MediaZone\Livewire\MediaCropperPanel;
+use Codezone\MediaZone\Media\MediaLocation;
 use Codezone\MediaZone\Models\Media;
 use Codezone\MediaZone\Tests\TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -296,6 +297,62 @@ class MediaCropperPanelSaveCropTest extends TestCase
         $crop = collect($media->crops)->last();
 
         $this->assertSame('silo_image', $crop['location']);
+    }
+
+    /**
+     * Regression test: a crop can end up with a stale/mismatched key - e.g.
+     * saved via a path that bypassed the lock (the standalone Media Library
+     * editor), or from before this field was locked - and simply re-editing
+     * it through the correct, locked workflow doesn't recompute the key on
+     * its own (the client seeds it from the crop's own prior key). Since
+     * consumers look a crop up by a fixed literal key (e.g. the storefront's
+     * "silo_image"), a drifted key like "silo_image_4181" is invisible to
+     * them. saveCrop() must re-derive the canonical key from the registry
+     * whenever the location is locked, regardless of what key the client or
+     * an existing crop carries.
+     */
+    public function test_locked_location_corrects_a_mismatched_crop_key(): void
+    {
+        $location = new class extends MediaLocation
+        {
+            public function getKey(): string
+            {
+                return 'silo_image';
+            }
+
+            public function getLabel(): string
+            {
+                return 'Silo Image';
+            }
+        };
+        config(['media.crop_locations' => [get_class($location)]]);
+
+        $sourcePath = 'uploads/source-locked-key.png';
+        Storage::disk('media')->put($sourcePath, $this->makeQuadrantImage());
+
+        $media = $this->makeSourceMedia($sourcePath);
+
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => 'silo_image_4181',
+            'locationLocked' => true,
+        ])
+            ->call('saveCrop', [
+                'key' => 'silo_image_4181', // stale key, as a locked edit would re-submit
+                'location' => 'silo_image_4181',
+                'format' => 'png',
+                'quality' => 90,
+                'x' => 0, 'y' => 0, 'width' => 50, 'height' => 50,
+                'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+                'targetWidth' => 0, 'targetHeight' => 0,
+                'breakpoints' => ['desktop'],
+            ]);
+
+        $media->refresh();
+        $crop = collect($media->crops)->last();
+
+        $this->assertSame('silo_image', $crop['key']);
+        $this->assertSame('silo_image_4181', $crop['location']);
     }
 
     public function test_older_crops_without_geometry_are_tolerated(): void

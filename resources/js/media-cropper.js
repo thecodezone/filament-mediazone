@@ -56,6 +56,20 @@ document.addEventListener('alpine:init', function () {
                     this.targetWidth = config.initialTargetWidth || 0;
                     this.targetHeight = config.initialTargetHeight || 0;
                     this.preset = 'custom';
+                    if (this.locationLocked && this.location) {
+                        // A locked location is authoritative. If this crop was
+                        // saved with a stale or mismatched key (e.g. via a path
+                        // that bypassed the lock, like the standalone Media
+                        // Library editor), re-derive the canonical key/label
+                        // from the registry instead of perpetuating a key the
+                        // front end's hardcoded lookup (e.g. "silo_image")
+                        // would never match.
+                        var loc = this.findRegisteredLocation();
+                        if (loc) {
+                            this.cropKey = loc.key;
+                            this.label = loc.label;
+                        }
+                    }
                     if (!this._initialGeometry) {
                         this._geometryUnavailable = true;
                     }

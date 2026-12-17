@@ -173,6 +173,17 @@ class MediaCropperPanel extends Component
         // before the id suffix existed.
         $key = trim($data['key'] ?? '')
             ?: ($existingCrop['key'] ?? ($location ?? ('custom-'.$media->id)));
+
+        // Locked locations are authoritative: a stale/mismatched key (from a
+        // client that bypassed the lock, or an existing crop saved before
+        // this field was locked) must not persist. Consumers that look up a
+        // crop by a fixed literal key (e.g. the storefront's "silo_image")
+        // would never match a key that drifted to a per-record value like
+        // "silo_image_123", so re-derive it from the registry instead.
+        if ($this->locationLocked) {
+            $key = $this->resolveLockedCropKey($location) ?? $key;
+        }
+
         $label = $data['label'] ?? $key;
         $format = $data['format'] ?? 'webp';
         $quality = max(1, min(100, (int) ($data['quality'] ?? 90)));
@@ -414,6 +425,31 @@ class MediaCropperPanel extends Component
      *
      * @return array{0: int, 1: int, 2: int, 3: int} [x, y, width, height]
      */
+    /**
+     * Resolve a locked location (e.g. "silo_image_123") back to the
+     * registered key it was derived from (e.g. "silo_image"), preferring an
+     * exact match and otherwise the longest registered key it starts with
+     * ("<key>_"). Null when nothing registered matches.
+     */
+    protected function resolveLockedCropKey(?string $location): ?string
+    {
+        if (! $location) {
+            return null;
+        }
+
+        $locations = collect(MediaLocation::allAsArray());
+
+        $exact = $locations->first(fn ($loc) => $loc->getKey() === $location);
+        if ($exact) {
+            return $exact->getKey();
+        }
+
+        return $locations
+            ->filter(fn ($loc) => str_starts_with($location, $loc->getKey().'_'))
+            ->sortByDesc(fn ($loc) => strlen($loc->getKey()))
+            ->first()?->getKey();
+    }
+
     protected function clampCropRectangle(int $x, int $y, int $width, int $height, int $boundsWidth, int $boundsHeight): array
     {
         $boundsWidth = max(1, $boundsWidth);
