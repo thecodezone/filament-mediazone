@@ -6,6 +6,7 @@ namespace Codezone\MediaZone\Filament\Resources;
 
 use Codezone\MediaZone\Filament\Resources\MediaResource\Pages;
 use Codezone\MediaZone\Media\CropPreset;
+use Codezone\MediaZone\Media\MediaLocation;
 use Codezone\MediaZone\Models\Media;
 use Filament\Actions\StaticAction;
 use Filament\Forms;
@@ -362,6 +363,21 @@ class MediaResource extends Resource
             $data['initialQuality'] = $crop['crop']['quality'] ?? null;
             $data['initialTargetWidth'] = $crop['crop']['width'] ?? null;
             $data['initialTargetHeight'] = $crop['crop']['height'] ?? null;
+
+            // A location that doesn't match any registered key exactly was
+            // computed per-record by a picker field's location() closure
+            // (e.g. "silo_image_123" from Product::silo_images). This
+            // generic editor has no notion of which record that was for, so
+            // treating it as freely editable risks it being silently
+            // overwritten with the plain registered literal on save -
+            // reintroducing the exact cross-record crop collision per-record
+            // locations exist to prevent. Lock it to its current value
+            // instead; a brand-new crop (no $crop) stays freely editable.
+            $location = $crop['location'] ?? null;
+            $isRegisteredExactly = $location && collect(MediaLocation::allAsArray())
+                ->contains(fn ($loc) => $loc->getKey() === $location);
+            $data['locationLocked'] = $location !== null && ! $isRegisteredExactly;
+            $data['defaultLocation'] = $data['locationLocked'] ? $location : null;
         }
 
         return $data;
