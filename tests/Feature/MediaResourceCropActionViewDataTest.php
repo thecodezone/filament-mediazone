@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codezone\MediaZone\Tests\Feature;
 
 use Codezone\MediaZone\Filament\Resources\MediaResource;
+use Codezone\MediaZone\Forms\Components\MediaPicker;
 use Codezone\MediaZone\Media\MediaLocation;
 use Codezone\MediaZone\Models\Media;
 use Codezone\MediaZone\Tests\TestCase;
@@ -90,5 +91,69 @@ class MediaResourceCropActionViewDataTest extends TestCase
 
         $this->assertArrayNotHasKey('locationLocked', $data);
         $this->assertArrayNotHasKey('defaultLocation', $data);
+    }
+
+    private function callHydrateSelectedCropUrl(MediaPicker $picker, array $arr): array
+    {
+        $method = new \ReflectionMethod($picker, 'hydrateSelectedCropUrl');
+        $method->setAccessible(true);
+
+        return $method->invoke($picker, $arr);
+    }
+
+    /**
+     * Regression test: a single Media can be shared by many records (e.g.
+     * two products' silo images), each with its own locked location that
+     * maps to the same registry key. Resolving which crop's URL to show for
+     * one record must not pick up another record's crop just because they
+     * share a key.
+     */
+    public function test_selected_crop_url_only_matches_this_fields_own_location(): void
+    {
+        $picker = MediaPicker::make('silo_images')->location('silo_image_1');
+
+        $arr = [
+            'crop_key' => 'silo_image',
+            'crops' => [
+                ['key' => 'silo_image', 'location' => 'silo_image_2', 'url' => 'https://example.com/other-record.webp'],
+                ['key' => 'silo_image', 'location' => 'silo_image_1', 'url' => 'https://example.com/this-record.webp'],
+            ],
+        ];
+
+        $result = $this->callHydrateSelectedCropUrl($picker, $arr);
+
+        $this->assertSame('https://example.com/this-record.webp', $result['selected_crop_url'] ?? null);
+    }
+
+    public function test_selected_crop_url_resolves_nothing_when_only_another_records_crop_shares_the_key(): void
+    {
+        $picker = MediaPicker::make('silo_images')->location('silo_image_1');
+
+        $arr = [
+            'crop_key' => 'silo_image',
+            'crops' => [
+                ['key' => 'silo_image', 'location' => 'silo_image_2', 'url' => 'https://example.com/other-record.webp'],
+            ],
+        ];
+
+        $result = $this->callHydrateSelectedCropUrl($picker, $arr);
+
+        $this->assertArrayNotHasKey('selected_crop_url', $result);
+    }
+
+    public function test_selected_crop_url_still_matches_by_key_alone_when_the_field_is_unlocked(): void
+    {
+        $picker = MediaPicker::make('silo_images');
+
+        $arr = [
+            'crop_key' => 'silo_image',
+            'crops' => [
+                ['key' => 'silo_image', 'location' => null, 'url' => 'https://example.com/unlocked.webp'],
+            ],
+        ];
+
+        $result = $this->callHydrateSelectedCropUrl($picker, $arr);
+
+        $this->assertSame('https://example.com/unlocked.webp', $result['selected_crop_url'] ?? null);
     }
 }

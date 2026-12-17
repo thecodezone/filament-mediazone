@@ -364,14 +364,23 @@ class MediaCropperPanel extends Component
         $crops = $media->crops ?? [];
 
         $replacedExisting = false;
-        $filteredCrops = array_map(function ($existing) use ($key, $breakpoints, $cropId, $cropEntry, &$replacedExisting) {
+        $filteredCrops = array_map(function ($existing) use ($key, $location, $breakpoints, $cropId, $cropEntry, &$replacedExisting) {
             if (($existing['id'] ?? null) === $cropId) {
                 $replacedExisting = true;
 
                 return $cropEntry;
             }
 
-            if (($existing['key'] ?? ($existing['crop']['key'] ?? null)) === $key) {
+            // A locked location (e.g. a MediaPicker shared across many
+            // records) always maps to the same registry key, so two
+            // different records' crops on the same Media can share a key
+            // while having different locations. Key alone isn't a reliable
+            // "same slot" signal there - also require location to match, or
+            // saving one record's crop would strip breakpoints from
+            // another's, reintroducing the exact cross-record collision
+            // per-record locations exist to prevent.
+            if (($existing['key'] ?? ($existing['crop']['key'] ?? null)) === $key
+                && ($existing['location'] ?? null) === $location) {
                 $current = $existing['breakpoints'] ?? [];
                 $remaining = array_values(array_diff($current, $breakpoints));
                 if (count($remaining) !== count($current)) {

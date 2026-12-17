@@ -584,17 +584,29 @@ class MediaPicker extends Field
                     if (! $media) {
                         return;
                     }
+                    // A locked location can be shared across many records
+                    // pointing at the same Media (e.g. two products' silo
+                    // images), each mapping to the same registry key - key
+                    // alone isn't a reliable "same slot" signal there, so
+                    // also require location to match this field's own, or
+                    // selecting one record's crop would touch and merge
+                    // breakpoints from another record's crop too.
+                    $filterLocation = $component->getLocationKey();
                     $crops = $media->crops ?? [];
                     $touched = false;
                     $touchedLocation = null;
                     $selectedBreakpoints = [];
                     foreach ($crops as &$crop) {
-                        if (($crop['key'] ?? null) === $cropKey) {
-                            $crop['updated_at'] = now()->toISOString();
-                            $selectedBreakpoints = array_merge($selectedBreakpoints, $crop['breakpoints'] ?? []);
-                            $touchedLocation = $crop['location'] ?? $touchedLocation;
-                            $touched = true;
+                        if (($crop['key'] ?? null) !== $cropKey) {
+                            continue;
                         }
+                        if ($filterLocation && ($crop['location'] ?? null) !== $filterLocation) {
+                            continue;
+                        }
+                        $crop['updated_at'] = now()->toISOString();
+                        $selectedBreakpoints = array_merge($selectedBreakpoints, $crop['breakpoints'] ?? []);
+                        $touchedLocation = $crop['location'] ?? $touchedLocation;
+                        $touched = true;
                     }
                     unset($crop);
                     if ($touched) {
@@ -865,13 +877,24 @@ class MediaPicker extends Field
             return $arr;
         }
 
+        // A locked location can be shared across many records pointing at
+        // the same Media (e.g. two products' silo images), each mapping to
+        // the same registry key - key alone isn't a reliable "same slot"
+        // signal there, so also require location to match this field's own,
+        // or this would resolve to another record's crop instead.
+        $locationKey = $this->getLocationKey();
+
         foreach ($arr['crops'] ?? [] as $crop) {
             $key = $crop['key'] ?? ($crop['crop']['key'] ?? null);
-            if ($key === $cropKey && ! empty($crop['url'])) {
-                $arr['selected_crop_url'] = $crop['url'];
-
-                return $arr;
+            if ($key !== $cropKey || empty($crop['url'])) {
+                continue;
             }
+            if ($locationKey && ($crop['location'] ?? null) !== $locationKey) {
+                continue;
+            }
+            $arr['selected_crop_url'] = $crop['url'];
+
+            return $arr;
         }
 
         return $arr;

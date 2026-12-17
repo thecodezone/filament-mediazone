@@ -355,6 +355,84 @@ class MediaCropperPanelSaveCropTest extends TestCase
         $this->assertSame('silo_image_4181', $crop['location']);
     }
 
+    /**
+     * Regression test: a single Media can be shared by many records (e.g.
+     * two products' silo images), each with its own locked location that
+     * maps to the same registry key ("silo_image"). Saving one record's
+     * crop must not strip breakpoints from another record's crop on that
+     * same Media just because they share a key - that reintroduces the
+     * exact cross-record collision per-record locations exist to prevent.
+     */
+    public function test_saving_one_records_crop_does_not_strip_another_records_crop_on_shared_media(): void
+    {
+        $location = new class extends MediaLocation
+        {
+            public function getKey(): string
+            {
+                return 'silo_image';
+            }
+
+            public function getLabel(): string
+            {
+                return 'Silo Image';
+            }
+        };
+        config(['media.crop_locations' => [get_class($location)]]);
+
+        $sourcePath = 'uploads/shared-source.png';
+        Storage::disk('media')->put($sourcePath, $this->makeQuadrantImage());
+
+        $media = $this->makeSourceMedia($sourcePath);
+
+        // Product 1's crop: locked to its own per-record location.
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => 'silo_image_1',
+            'locationLocked' => true,
+        ])->call('saveCrop', [
+            'format' => 'png', 'quality' => 90,
+            'x' => 0, 'y' => 0, 'width' => 50, 'height' => 50,
+            'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+            'targetWidth' => 0, 'targetHeight' => 0,
+            'breakpoints' => ['mobile', 'tablet', 'desktop'],
+        ]);
+
+        $media->refresh();
+        $product1Crop = collect($media->crops)->first(fn ($c) => $c['location'] === 'silo_image_1');
+        $this->assertSame('silo_image', $product1Crop['key']);
+        $this->assertSame(['mobile', 'tablet', 'desktop'], $product1Crop['breakpoints']);
+
+        // Product 2's crop: same Media, same resulting registry key, but a
+        // different per-record location.
+        Livewire::test(MediaCropperPanel::class, [
+            'media' => $media->id,
+            'defaultLocation' => 'silo_image_2',
+            'locationLocked' => true,
+        ])->call('saveCrop', [
+            'format' => 'png', 'quality' => 90,
+            'x' => 50, 'y' => 50, 'width' => 50, 'height' => 50,
+            'rotate' => 0, 'scaleX' => 1, 'scaleY' => 1,
+            'targetWidth' => 0, 'targetHeight' => 0,
+            'breakpoints' => ['desktop'],
+        ]);
+
+        $media->refresh();
+        $product1Crop = collect($media->crops)->first(fn ($c) => $c['location'] === 'silo_image_1');
+        $product2Crop = collect($media->crops)->first(fn ($c) => $c['location'] === 'silo_image_2');
+
+        $this->assertNotNull($product1Crop);
+        $this->assertSame('silo_image', $product1Crop['key']);
+        $this->assertSame(
+            ['mobile', 'tablet', 'desktop'],
+            $product1Crop['breakpoints'],
+            'Product 1\'s crop lost breakpoints when product 2\'s crop was saved.'
+        );
+
+        $this->assertNotNull($product2Crop);
+        $this->assertSame('silo_image', $product2Crop['key']);
+        $this->assertSame(['desktop'], $product2Crop['breakpoints']);
+    }
+
     public function test_older_crops_without_geometry_are_tolerated(): void
     {
         $sourcePath = 'uploads/source-4.png';
