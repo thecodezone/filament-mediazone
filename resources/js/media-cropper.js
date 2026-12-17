@@ -218,23 +218,18 @@ document.addEventListener('alpine:init', function () {
                 this._cropBoxData = this.cropper.getCropBoxData();
             },
 
-            selectLocation: function () {
-                if (!this.location) {
-                    // Cleared to "None" — reset key so user must enter custom
-                    this.cropKey = '';
-                    return;
-                }
-                // Find matching location for label and default_preset. Prefer an
-                // exact registry hit. A locked location may instead be a
-                // per-record key (e.g. "silo_image_123") that the registry never
-                // registers verbatim, so fall back to the longest registered key
-                // it starts with ("<key>_"). This only drives the crop
-                // key/preset defaults, never the (locked) location value itself.
-                var loc = null;
+            // Find the registered location a (possibly per-record) location value
+            // was derived from. Prefer an exact registry hit. A locked location
+            // may instead be a per-record key (e.g. "silo_image_123") that the
+            // registry never registers verbatim, so fall back to the longest
+            // registered key it starts with ("<key>_").
+            findRegisteredLocation: function () {
+                if (!this.location) return null;
                 for (var i = 0; i < this.locations.length; i++) {
-                    if (this.locations[i].key === this.location) { loc = this.locations[i]; break; }
+                    if (this.locations[i].key === this.location) return this.locations[i];
                 }
-                if (!loc && this.locationLocked) {
+                var loc = null;
+                if (this.locationLocked) {
                     for (var j = 0; j < this.locations.length; j++) {
                         var k = this.locations[j].key;
                         if (this.location.indexOf(k + '_') === 0 && (!loc || k.length > loc.key.length)) {
@@ -242,6 +237,27 @@ document.addEventListener('alpine:init', function () {
                         }
                     }
                 }
+                return loc;
+            },
+
+            // Human-readable label for the locked Location display — e.g. "Silo
+            // Image" rather than the raw per-record key "silo_image_123", since
+            // which registered slot it's for is all that's meaningful to show.
+            lockedLocationLabel: function () {
+                var loc = this.findRegisteredLocation();
+                return loc ? loc.label : this.location;
+            },
+
+            selectLocation: function () {
+                if (!this.location) {
+                    // Cleared to "None" — reset key so user must enter custom
+                    this.cropKey = '';
+                    return;
+                }
+                // Find matching location for label and default_preset — this only
+                // drives the crop key/preset defaults, never the (locked)
+                // location value itself.
+                var loc = this.findRegisteredLocation();
                 if (loc) {
                     this.cropKey = loc.key;
                     this.label = loc.label;

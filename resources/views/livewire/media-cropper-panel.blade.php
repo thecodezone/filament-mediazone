@@ -139,8 +139,11 @@
                             @if ($locationLocked ?? false)
                                 {{-- Set by the field itself (e.g. a per-record location),
                                      not from the generic registry below - leaving this
-                                     editable would silently overwrite it on save. --}}
-                                <input type="text" class="mz-cropper__select" :value="location" disabled>
+                                     editable would silently overwrite it on save. Shown by
+                                     its registered label (e.g. "Silo Image"), not the raw
+                                     per-record key, since the client only cares which slot
+                                     it's for. --}}
+                                <input type="text" class="mz-cropper__select" :value="lockedLocationLabel()" disabled>
                             @else
                                 <select class="mz-cropper__select" x-model="location" x-on:change="selectLocation()">
                                     <option value="">Choose location…</option>
