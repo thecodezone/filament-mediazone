@@ -29,29 +29,48 @@
     $locationLabel = null;
     $locationRegisteredKey = null;
     if ($locationKey) {
-        foreach (config('media.crop_locations', []) as $locClass) {
-            if (class_exists($locClass)) {
-                $loc = new $locClass;
-                $locKey = $loc->getKey();
-                if ($locKey === $locationKey || str_starts_with($locationKey, $locKey.'_')) {
-                    $locationLabel = $loc->getLabel();
-                    $locationRegisteredKey = $locKey;
-                    break;
-                }
-            }
+        // Exact match first, then the longest registered key this location
+        // is prefixed with - a shorter key that also happens to prefix-match
+        // (e.g. "hero" before "hero_mobile") must not win over a more
+        // specific one.
+        $matchedLocations = collect(config('media.crop_locations', []))
+            ->filter(fn ($locClass) => class_exists($locClass))
+            ->map(fn ($locClass) => new $locClass)
+            ->filter(fn ($loc) => $loc->getKey() === $locationKey || str_starts_with($locationKey, $loc->getKey().'_'));
+
+        $matchedLocation = $matchedLocations->first(fn ($loc) => $loc->getKey() === $locationKey)
+            ?? $matchedLocations->sortByDesc(fn ($loc) => strlen($loc->getKey()))->first();
+
+        if ($matchedLocation) {
+            $locationLabel = $matchedLocation->getLabel();
+            $locationRegisteredKey = $matchedLocation->getKey();
         }
         $locationLabel = $locationLabel ?? $locationKey;
     }
 
     // Find the crop for the configured location, exact match first, falling
-    // back to the shared literal location left on an unmigrated crop.
+    // back to the shared literal location left on an unmigrated crop. The
+    // literal-key slot in crops_by_location can also hold another record's
+    // crop (the picker JS indexes a just-saved crop by its key as well as
+    // its location, and a locked crop's key is always the registered key),
+    // so only accept it when its own stored location really is the literal.
     $cropForLocation = function (array $cropsByLocation) use ($locationKey, $locationRegisteredKey): ?array {
         if (! $locationKey) {
             return null;
         }
 
-        return $cropsByLocation[$locationKey]
-            ?? ($locationRegisteredKey ? ($cropsByLocation[$locationRegisteredKey] ?? null) : null);
+        if (isset($cropsByLocation[$locationKey])) {
+            return $cropsByLocation[$locationKey];
+        }
+
+        if ($locationRegisteredKey && isset($cropsByLocation[$locationRegisteredKey])) {
+            $entry = $cropsByLocation[$locationRegisteredKey];
+            if (($entry['location'] ?? null) === $locationRegisteredKey) {
+                return $entry;
+            }
+        }
+
+        return null;
     };
 @endphp
 

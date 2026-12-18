@@ -47,13 +47,44 @@ class MediaPickerThumbnailLocationFallbackTest extends TestCase
         $item = [
             'type' => 'image',
             'crops_by_location' => [
-                'silo_image' => ['url' => 'https://example.com/shared-crop.webp'],
+                'silo_image' => ['url' => 'https://example.com/shared-crop.webp', 'location' => 'silo_image'],
             ],
         ];
 
         $html = $this->renderThumbnail($item, 'silo_image_123', 'silo_image');
 
         $this->assertStringContainsString('https://example.com/shared-crop.webp', $html);
+    }
+
+    /**
+     * Regression test for an optional finding on PR #17's own review: the
+     * picker JS indexes a just-saved crop under crops_by_location by both
+     * its location and its key (picker.blade.php's onCropAdded), and a
+     * locked crop's key is always the registered key. So on a page with two
+     * picker fields sharing one Media, saving a locked crop for one field
+     * can leave the *other* field's crops_by_location["silo_image"] slot
+     * holding the first field's crop, not the genuine shared-literal one.
+     * The fallback must only accept that slot when its own stored location
+     * really is the literal - never another record's.
+     */
+    public function test_does_not_fall_back_when_the_literal_key_slot_holds_another_records_crop(): void
+    {
+        $item = [
+            'type' => 'image',
+            'url' => 'https://example.com/original.jpg',
+            'crops_by_location' => [
+                // Looks like the shared literal by its array key, but its
+                // own "location" reveals it's actually record 456's crop -
+                // written here only because the picker JS also indexes by
+                // key, not location.
+                'silo_image' => ['url' => 'https://example.com/other-records-crop.webp', 'location' => 'silo_image_456'],
+            ],
+        ];
+
+        $html = $this->renderThumbnail($item, 'silo_image_123', 'silo_image');
+
+        $this->assertStringContainsString('https://example.com/original.jpg', $html);
+        $this->assertStringNotContainsString('other-records-crop.webp', $html);
     }
 
     public function test_prefers_the_exact_per_record_location_over_the_shared_literal(): void

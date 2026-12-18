@@ -15,12 +15,22 @@
     // shared by several records has no single owner, so the per-product
     // backfill migration deliberately leaves those crops on the literal key.
     // Fall back to it so the thumbnail still recognizes the crop as used.
+    //
+    // The literal-key slot can also hold another record's crop (the picker
+    // JS indexes a just-saved crop by its key as well as its location, and a
+    // locked crop's key is always the registered key), so only accept the
+    // fallback entry when its own stored location really is the literal.
     $thumbSrc  = $item['large_url'] ?? $item['url'] ?? '';
     $usingCrop = false;
     if ($locationKey) {
         $cropsByLocation = $item['crops_by_location'] ?? [];
-        $cropEntry = $cropsByLocation[$locationKey]
-            ?? ($locationRegisteredKey ? ($cropsByLocation[$locationRegisteredKey] ?? null) : null);
+        $cropEntry = $cropsByLocation[$locationKey] ?? null;
+        if (! $cropEntry && $locationRegisteredKey && isset($cropsByLocation[$locationRegisteredKey])) {
+            $candidate = $cropsByLocation[$locationRegisteredKey];
+            if (($candidate['location'] ?? null) === $locationRegisteredKey) {
+                $cropEntry = $candidate;
+            }
+        }
         if (isset($cropEntry['url'])) {
             $thumbSrc  = $cropEntry['url'];
             $usingCrop = true;
