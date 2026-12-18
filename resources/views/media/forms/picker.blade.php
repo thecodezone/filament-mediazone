@@ -20,20 +20,58 @@
     // per-record location (e.g. "silo_image_123") never matches a registered
     // key exactly, so fall back to a prefix match against the key it was
     // derived from — the raw key is only shown if nothing registered matches.
+    //
+    // $locationRegisteredKey is also used below to recognize a crop still
+    // carrying the shared literal location (e.g. "silo_image"): media
+    // shared by several records has no single owner, so the per-product
+    // backfill migration deliberately leaves those crops on the literal
+    // key rather than guessing which record owns them.
     $locationLabel = null;
+    $locationRegisteredKey = null;
     if ($locationKey) {
-        foreach (config('media.crop_locations', []) as $locClass) {
-            if (class_exists($locClass)) {
-                $loc = new $locClass;
-                $locKey = $loc->getKey();
-                if ($locKey === $locationKey || str_starts_with($locationKey, $locKey.'_')) {
-                    $locationLabel = $loc->getLabel();
-                    break;
-                }
-            }
+        // Exact match first, then the longest registered key this location
+        // is prefixed with - a shorter key that also happens to prefix-match
+        // (e.g. "hero" before "hero_mobile") must not win over a more
+        // specific one.
+        $matchedLocations = collect(config('media.crop_locations', []))
+            ->filter(fn ($locClass) => class_exists($locClass))
+            ->map(fn ($locClass) => new $locClass)
+            ->filter(fn ($loc) => $loc->getKey() === $locationKey || str_starts_with($locationKey, $loc->getKey().'_'));
+
+        $matchedLocation = $matchedLocations->first(fn ($loc) => $loc->getKey() === $locationKey)
+            ?? $matchedLocations->sortByDesc(fn ($loc) => strlen($loc->getKey()))->first();
+
+        if ($matchedLocation) {
+            $locationLabel = $matchedLocation->getLabel();
+            $locationRegisteredKey = $matchedLocation->getKey();
         }
         $locationLabel = $locationLabel ?? $locationKey;
     }
+
+    // Find the crop for the configured location, exact match first, falling
+    // back to the shared literal location left on an unmigrated crop. The
+    // literal-key slot in crops_by_location can also hold another record's
+    // crop (the picker JS indexes a just-saved crop by its key as well as
+    // its location, and a locked crop's key is always the registered key),
+    // so only accept it when its own stored location really is the literal.
+    $cropForLocation = function (array $cropsByLocation) use ($locationKey, $locationRegisteredKey): ?array {
+        if (! $locationKey) {
+            return null;
+        }
+
+        if (isset($cropsByLocation[$locationKey])) {
+            return $cropsByLocation[$locationKey];
+        }
+
+        if ($locationRegisteredKey && isset($cropsByLocation[$locationRegisteredKey])) {
+            $entry = $cropsByLocation[$locationRegisteredKey];
+            if (($entry['location'] ?? null) === $locationRegisteredKey) {
+                return $entry;
+            }
+        }
+
+        return null;
+    };
 @endphp
 
 <x-dynamic-component :component="$getFieldWrapperView()" :field="$field">
@@ -124,6 +162,7 @@
                             :item="$item"
                             :uuid="$uuid"
                             :location-key="$locationKey"
+                            :location-registered-key="$locationRegisteredKey"
                             :lazy="$shouldLazyLoad()"
                         />
 
@@ -139,7 +178,7 @@
                                 <p class="text-gray-400">{{ $item['size_for_humans'] ?? '' }}</p>
                                 @php
                                     $itemCropKey = $item['crop_key'] ?? null;
-                                    $usingLocationCrop = ($usingCrop ?? false) || ($locationKey && isset(($item['crops_by_location'] ?? [])[$locationKey]));
+                                    $usingLocationCrop = ($usingCrop ?? false) || ($locationKey && $cropForLocation($item['crops_by_location'] ?? []) !== null);
                                     $gridCropMeta = null;
                                     if ($locationLabel && $usingLocationCrop) {
                                         $gridCropMeta = $locationLabel . ($itemCropKey && $itemCropKey !== $locationKey ? ' · ' . $itemCropKey : '');
@@ -225,9 +264,9 @@
                         $listThumbSrc = $item['thumbnail_url'] ?? $item['url'] ?? '';
                         $listUsingCrop = false;
                         if ($locationKey) {
-                            $cbl = $item['crops_by_location'] ?? [];
-                            if (isset($cbl[$locationKey]['url'])) {
-                                $listThumbSrc = $cbl[$locationKey]['url'];
+                            $cropEntry = $cropForLocation($item['crops_by_location'] ?? []);
+                            if (isset($cropEntry['url'])) {
+                                $listThumbSrc = $cropEntry['url'];
                                 $listUsingCrop = true;
                             }
                         } elseif (! empty($item['selected_crop_url'])) {
@@ -264,7 +303,7 @@
                             <span class="mz-listing__name">{{ $item['pretty_name'] ?? $item['name'] ?? '' }}</span>
                             @php
                                 $listItemCropKey = $item['crop_key'] ?? null;
-                                $listUsingLocationCrop = $listUsingCrop || ($locationKey && isset(($item['crops_by_location'] ?? [])[$locationKey]));
+                                $listUsingLocationCrop = $listUsingCrop || ($locationKey && $cropForLocation($item['crops_by_location'] ?? []) !== null);
                                 $listCropMeta = null;
                                 if ($listUsingLocationCrop && $locationLabel) {
                                     $listCropMeta = $locationLabel . ($listItemCropKey && $listItemCropKey !== $locationKey ? ' · ' . $listItemCropKey : '');
